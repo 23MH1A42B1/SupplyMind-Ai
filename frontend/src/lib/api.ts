@@ -1,5 +1,21 @@
-export const API_BASE_URL =
-  process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000/api/v1";
+export function getApiBaseUrl(): string {
+  // Server-side runtime (Next.js Server Components / Route Handlers): prefer Vercel service binding
+  if (typeof window === "undefined") {
+    const boundBackend = process.env.BACKEND_URL;
+    if (boundBackend) {
+      return `${boundBackend.replace(/\/$/, "")}/api/v1`;
+    }
+    return process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000/api/v1";
+  }
+
+  // Client-side browser: explicit API URL if provided (e.g. separate backend), otherwise same-origin /api/v1
+  if (process.env.NEXT_PUBLIC_API_URL) {
+    return process.env.NEXT_PUBLIC_API_URL;
+  }
+  return "/api/v1";
+}
+
+export const API_BASE_URL = getApiBaseUrl();
 
 export class ApiError extends Error {
   status: number;
@@ -27,15 +43,16 @@ export async function apiRequest<T>(
     headers.set("Authorization", `Bearer ${token}`);
   }
 
+  const baseUrl = getApiBaseUrl();
   let res: Response;
   try {
-    res = await fetch(`${API_BASE_URL}${path}`, {
+    res = await fetch(`${baseUrl}${path}`, {
       ...options,
       headers,
     });
   } catch {
     throw new ApiError(
-      `Cannot connect to backend API (${API_BASE_URL}). Verify FastAPI is running and database health is OK.`,
+      `Cannot connect to backend API (${baseUrl}). Verify FastAPI is running and database health is OK.`,
       0
     );
   }
@@ -61,7 +78,7 @@ export async function apiRequest<T>(
 export async function downloadFileFromApi(path: string, filename: string): Promise<void> {
   const token = getStoredToken();
   const headers: HeadersInit = token ? { Authorization: `Bearer ${token}` } : {};
-  const res = await fetch(`${API_BASE_URL}${path}`, { headers });
+  const res = await fetch(`${getApiBaseUrl()}${path}`, { headers });
   if (!res.ok) {
     throw new ApiError(`Download failed (${res.status})`, res.status);
   }

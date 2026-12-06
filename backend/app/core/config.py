@@ -1,10 +1,12 @@
 from functools import lru_cache
+import os
 from pathlib import Path
 from typing import List
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 BASE_DIR = Path(__file__).resolve().parents[2]
+IS_VERCEL = bool(os.environ.get("VERCEL"))
 
 
 class Settings(BaseSettings):
@@ -37,15 +39,19 @@ class Settings(BaseSettings):
     EMBEDDING_MODEL: str = "all-MiniLM-L6-v2"
     USE_CROSS_ENCODER_RERANK: bool = False
 
-    UPLOAD_STORAGE_DIR: str = str(BASE_DIR / "storage" / "uploads")
+    UPLOAD_STORAGE_DIR: str = "/tmp/supplymind_uploads" if IS_VERCEL else str(BASE_DIR / "storage" / "uploads")
     MAX_UPLOAD_SIZE_MB: int = 15
-    ML_ARTIFACTS_DIR: str = str(BASE_DIR / "ml_artifacts")
+    ML_ARTIFACTS_DIR: str = "/tmp/supplymind_ml_artifacts" if IS_VERCEL else str(BASE_DIR / "ml_artifacts")
 
     RATE_LIMIT_REQUESTS_PER_MINUTE: int = 180
 
     @property
     def cors_origins_list(self) -> List[str]:
-        return [origin.strip() for origin in self.CORS_ORIGINS.split(",") if origin.strip()]
+        origins = [origin.strip() for origin in self.CORS_ORIGINS.split(",") if origin.strip()]
+        vercel_url = os.environ.get("VERCEL_URL")
+        if vercel_url:
+            origins.append(f"https://{vercel_url}")
+        return list(dict.fromkeys(origins))
 
 
 @lru_cache

@@ -20,7 +20,7 @@ import {
   ErrorBanner,
   Input,
 } from "@/components/ui/primitives";
-import { apiRequest, getStoredToken, API_BASE_URL } from "@/lib/api";
+import { apiRequest, getApiBaseUrl, getStoredToken } from "@/lib/api";
 
 const SUGGESTED_QUESTIONS = [
   "What is our current inventory status?",
@@ -125,7 +125,7 @@ export default function AssistantPage() {
       const formData = new FormData();
       formData.append("file", file);
       const token = getStoredToken();
-      const res = await fetch(`${API_BASE_URL}/documents/upload`, {
+      const res = await fetch(`${getApiBaseUrl()}/documents/upload`, {
         method: "POST",
         headers: token ? { Authorization: `Bearer ${token}` } : {},
         body: formData,
