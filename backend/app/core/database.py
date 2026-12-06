@@ -66,8 +66,13 @@ def is_pgvector_available() -> bool:
             ).first()
             if row:
                 conn.execute(text("CREATE EXTENSION IF NOT EXISTS vector"))
-                _PGVECTOR_AVAILABLE = True
-                return True
+                reg = conn.execute(text("SELECT to_regtype('vector')")).scalar()
+                if reg is None:
+                    conn.execute(text("SET search_path TO public, extensions"))
+                    reg = conn.execute(text("SELECT to_regtype('vector')")).scalar()
+                if reg is not None:
+                    _PGVECTOR_AVAILABLE = True
+                    return True
     except Exception:
         pass
     _PGVECTOR_AVAILABLE = False
