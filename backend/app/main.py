@@ -26,20 +26,30 @@ from app.seed.demo_seed import seed_demo_data
 settings = get_settings()
 logger = configure_logging(settings.DEBUG)
 
+_DB_INITIALIZED = False
+
+
+def ensure_db_initialized() -> None:
+    global _DB_INITIALIZED
+    if _DB_INITIALIZED:
+        return
+    if engine.dialect.name == "postgresql":
+        pgv = is_pgvector_available()
+        logger.info("PostgreSQL pgvector extension available: %s", pgv)
+    Base.metadata.create_all(bind=engine)
+    db = SessionLocal()
+    try:
+        seed_demo_data(db, force_reseed=False)
+    finally:
+        db.close()
+    _DB_INITIALIZED = True
+    logger.info("SupplyMind AI database schema verified and demo seed ready.")
+
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     try:
-        if engine.dialect.name == "postgresql":
-            pgv = is_pgvector_available()
-            logger.info("PostgreSQL pgvector extension available: %s", pgv)
-        Base.metadata.create_all(bind=engine)
-        db = SessionLocal()
-        try:
-            seed_demo_data(db, force_reseed=False)
-        finally:
-            db.close()
-        logger.info("SupplyMind AI database schema verified and demo seed ready.")
+        ensure_db_initialized()
     except Exception as exc:
         logger.warning("Startup DB initialization deferred/failed: %s", exc)
     yield
@@ -59,6 +69,16 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+@app.middleware("http")
+async def lazy_db_init_middleware(request: Request, call_next):
+    if not _DB_INITIALIZED and not request.url.path.endswith("/system/health"):
+        try:
+            ensure_db_initialized()
+        except Exception as exc:
+            logger.warning("Lazy DB init failed: %s", exc)
+    return await call_next(request)
 
 
 @app.exception_handler(SQLAlchemyError)

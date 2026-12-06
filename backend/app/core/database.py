@@ -1,6 +1,10 @@
 from collections.abc import Generator
+import os
+from urllib.parse import urlparse
+
 from sqlalchemy import create_engine, text
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
+from sqlalchemy.pool import NullPool
 
 from app.core.config import get_settings
 
@@ -9,15 +13,36 @@ class Base(DeclarativeBase):
     pass
 
 
+def normalize_database_url(url: str) -> str:
+    if url.startswith("postgres://"):
+        return "postgresql+psycopg2://" + url[len("postgres://") :]
+    if url.startswith("postgresql://"):
+        return "postgresql+psycopg2://" + url[len("postgresql://") :]
+    return url
+
+
 def _build_engine():
     settings = get_settings()
-    connect_args = {}
-    if settings.DATABASE_URL.startswith("sqlite"):
+    db_url = normalize_database_url(settings.DATABASE_URL)
+    connect_args: dict = {}
+    kwargs: dict = {}
+
+    if db_url.startswith("sqlite"):
         connect_args = {"check_same_thread": False}
+    else:
+        parsed = urlparse(db_url)
+        host = (parsed.hostname or "").lower()
+        is_local = host in {"localhost", "127.0.0.1", "::1", "postgres"}
+        if not is_local and "sslmode=" not in db_url:
+            connect_args["sslmode"] = "require"
+        if os.environ.get("VERCEL"):
+            kwargs["poolclass"] = NullPool
+
     return create_engine(
-        settings.DATABASE_URL,
+        db_url,
         pool_pre_ping=True,
         connect_args=connect_args,
+        **kwargs,
     )
 
 
