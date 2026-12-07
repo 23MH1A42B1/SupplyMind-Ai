@@ -21,7 +21,11 @@ def normalize_database_url(url: str) -> str:
     return url
 
 
+_DB_CONFIG_ERROR: str | None = None
+
+
 def _build_engine():
+    global _DB_CONFIG_ERROR
     settings = get_settings()
     db_url = normalize_database_url(settings.DATABASE_URL)
     connect_args: dict = {}
@@ -30,24 +34,32 @@ def _build_engine():
     if db_url.startswith("sqlite"):
         connect_args = {"check_same_thread": False}
     else:
-        parsed = urlparse(db_url)
-        host = (parsed.hostname or "").lower()
-        is_local = host in {"localhost", "127.0.0.1", "::1", "postgres"}
+        try:
+            parsed = urlparse(db_url)
+            host = (parsed.hostname or "").lower()
+        except ValueError as exc:
+            _DB_CONFIG_ERROR = f"Malformed DATABASE_URL ({exc}). Remove '[' ']' brackets and URL-encode '@' in password as '%40'."
+            host = ""
+        is_local = host in {"localhost", "127.0.0.1", "::1", "postgres", ""}
         if not is_local and "sslmode=" not in db_url:
             connect_args["sslmode"] = "require"
         if os.environ.get("VERCEL"):
             kwargs["poolclass"] = NullPool
 
-    return create_engine(
-        db_url,
-        pool_pre_ping=True,
-        connect_args=connect_args,
-        **kwargs,
-    )
+    try:
+        return create_engine(
+            db_url,
+            pool_pre_ping=True,
+            connect_args=connect_args,
+            **kwargs,
+        )
+    except Exception as exc:
+        _DB_CONFIG_ERROR = f"Invalid DATABASE_URL ({exc}). Remove '[' ']' brackets and URL-encode '@' in password as '%40'."
+        return None
 
 
 engine = _build_engine()
-SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
+SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine) if engine is not None else None
 
 _PGVECTOR_AVAILABLE: bool | None = None
 
@@ -56,7 +68,7 @@ def is_pgvector_available() -> bool:
     global _PGVECTOR_AVAILABLE
     if _PGVECTOR_AVAILABLE is not None:
         return _PGVECTOR_AVAILABLE
-    if engine.dialect.name != "postgresql":
+    if engine is None or engine.dialect.name != "postgresql":
         _PGVECTOR_AVAILABLE = False
         return False
     try:
@@ -80,6 +92,9 @@ def is_pgvector_available() -> bool:
 
 
 def get_db() -> Generator[Session, None, None]:
+    if _DB_CONFIG_ERROR or SessionLocal is None:
+        from fastapi import HTTPException
+        raise HTTPException(status_code=503, detail=_DB_CONFIG_ERROR or "Database engine is not configured.")
     db = SessionLocal()
     try:
         yield db
@@ -88,6 +103,8 @@ def get_db() -> Generator[Session, None, None]:
 
 
 def check_db_health() -> tuple[bool, str]:
+    if _DB_CONFIG_ERROR or engine is None:
+        return False, _DB_CONFIG_ERROR or "Database engine not initialized."
     try:
         with engine.connect() as conn:
             conn.execute(text("SELECT 1"))

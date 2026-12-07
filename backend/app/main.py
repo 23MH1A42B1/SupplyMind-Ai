@@ -33,6 +33,8 @@ def ensure_db_initialized() -> None:
     global _DB_INITIALIZED
     if _DB_INITIALIZED:
         return
+    if engine is None or SessionLocal is None:
+        return
     if engine.dialect.name == "postgresql":
         pgv = is_pgvector_available()
         logger.info("PostgreSQL pgvector extension available: %s", pgv)
