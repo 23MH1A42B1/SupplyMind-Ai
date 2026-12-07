@@ -43,6 +43,8 @@ def _build_engine():
         is_local = host in {"localhost", "127.0.0.1", "::1", "postgres", ""}
         if not is_local and "sslmode=" not in db_url:
             connect_args["sslmode"] = "require"
+        if "connect_timeout=" not in db_url:
+            connect_args["connect_timeout"] = 8
         if os.environ.get("VERCEL"):
             kwargs["poolclass"] = NullPool
 
